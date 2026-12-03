@@ -1,0 +1,7 @@
+runs/
+data/
+target/
+.bsp/
+.bloop/
+.metals/
+.DS_Store
