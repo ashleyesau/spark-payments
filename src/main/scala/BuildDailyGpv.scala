@@ -10,13 +10,14 @@ object BuildDailyGpv {
     spark.sparkContext.setLogLevel("WARN")
 
     try {
+      val root = args.lift(1).getOrElse("data")
       val outputPath = args.headOption
-        .getOrElse("data/marts/merchant_daily_gpv")
+        .getOrElse(s"$root/marts/merchant_daily_gpv")
 
       val start = System.nanoTime()
 
       val payments = spark.read
-        .parquet("data/silver/enriched_payments")
+        .parquet(s"$root/silver/enriched_payments")
 
       val completed = col("is_gpv")
       val refund = col("event_type") === "refund"
@@ -57,7 +58,7 @@ object BuildDailyGpv {
         """)
         .option("header", "true")
         .option("mode", "FAILFAST")
-        .csv("data/daily_gpv_reference.csv")
+        .csv(s"$root/daily_gpv_reference.csv")
 
       val actual = spark.read.parquet(outputPath)
         .drop("net_gpv_minor")

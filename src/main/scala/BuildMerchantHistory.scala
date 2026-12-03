@@ -12,6 +12,9 @@ object BuildMerchantHistory {
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
     try {
+      val root = args.headOption.getOrElse("data")
+      val expectedRows = args.lift(1).map(_.toLong).getOrElse(38595L)
+
       val schema = """
         merchant_id STRING,
         archetype STRING,
@@ -30,7 +33,7 @@ object BuildMerchantHistory {
         .schema(schema)
         .option("header", "true")
         .option("mode", "FAILFAST")
-        .csv("data/merchants.csv")
+        .csv(s"$root/merchants.csv")
         .withColumn("snapshot_at", to_timestamp(col("snapshot_at")))
         .withColumn("onboarded_at", to_timestamp(col("onboarded_at")))
         .withColumn("first_transaction_at", to_timestamp(col("first_transaction_at")))
@@ -70,12 +73,13 @@ object BuildMerchantHistory {
         .drop("snapshot_at")
 
       val snapshotCount = snapshots.count()
-      require(snapshotCount == 38595L, "Unexpected snapshot count")
+
+      require(snapshotCount == expectedRows, "Unexpected snapshot count")
 
       println(s"Original snapshots: $snapshotCount")
       println(s"SCD records: ${scd.count()}")
 
-      scd.write.parquet("data/silver/merchant_history")
+      scd.write.parquet(s"$root/silver/merchant_history")
 
     } finally {
       spark.stop()

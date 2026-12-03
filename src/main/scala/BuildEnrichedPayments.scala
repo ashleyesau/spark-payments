@@ -12,14 +12,18 @@ object BuildEnrichedPayments {
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
     try {
+      val root = args.headOption.getOrElse("data")
+      val expectedRows = args.lift(1).map(_.toLong).getOrElse(100000L)
+      val expectedHistory = args.lift(2).map(_.toLong).getOrElse(746L)
+
       val payments = spark.read
-        .parquet("data/bronze/merchant_transactions")
+        .parquet(s"$root/bronze/merchant_transactions")
         .withColumn("event_date",
           to_date(from_utc_timestamp(col("created_at"), "Africa/Johannesburg"))
         )
 
       val merchants = spark.read
-        .parquet("data/silver/merchant_history")
+        .parquet(s"$root/silver/merchant_history")
         .withColumn("from_date", to_date(col("valid_from")))
         .withColumn("to_date", to_date(col("valid_to")))
 
@@ -37,7 +41,7 @@ object BuildEnrichedPayments {
         )
         .count()
 
-      require(merchants.count() == 746L, "Unexpected history count")
+      require(merchants.count() == expectedHistory, "Unexpected history count")
       require(invalidIntervals == 0L, "Invalid history intervals")
 
       val enriched = payments.alias("p")
@@ -72,10 +76,10 @@ object BuildEnrichedPayments {
       println(s"Unique transactions: $uniqueCount")
       println(s"Unmatched transactions: $unmatched")
 
-      require(rowCount == 100000L, "Unexpected row count")
-      require(uniqueCount == 100000L, "Duplicate transactions")
+      require(rowCount == expectedRows, "Unexpected row count")
+      require(uniqueCount == expectedRows, "Duplicate transactions")
 
-      enriched.write.parquet("data/silver/enriched_payments")
+      enriched.write.parquet(s"$root/silver/enriched_payments")
 
     } finally {
       spark.stop()

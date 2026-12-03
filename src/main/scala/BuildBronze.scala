@@ -11,13 +11,23 @@ object BuildBronze {
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
     try {
-      val schema = "transaction_id STRING, merchant_id STRING, amount_minor BIGINT, status STRING, event_type STRING, created_at STRING"
+      val root = args.headOption.getOrElse("data")
+      val expectedRows = args.lift(1).map(_.toLong).getOrElse(100000L)
+
+      val schema = """
+        transaction_id STRING,
+        merchant_id STRING,
+        amount_minor BIGINT,
+        status STRING,
+        event_type STRING,
+        created_at STRING
+      """
 
       val payments = spark.read
         .schema(schema)
         .option("header", "true")
         .option("mode", "FAILFAST")
-        .csv("data/payments.csv")
+        .csv(s"$root/payments.csv")
 
       val bronze = payments.withColumn(
         "created_at", to_timestamp(col("created_at"))
@@ -45,11 +55,11 @@ object BuildBronze {
       println(s"Invalid rows: $invalidCount")
       println(s"Duplicate transaction IDs: $duplicateCount")
 
-      require(rowCount == 100000L, "Unexpected row count")
+      require(rowCount == expectedRows, "Unexpected row count")
       require(invalidCount == 0L, "Invalid transactions found")
       require(duplicateCount == 0L, "Duplicate IDs found")
 
-      bronze.write.parquet("data/bronze/merchant_transactions")
+      bronze.write.parquet(s"$root/bronze/merchant_transactions")
 
       println("Bronze dataset created successfully")
 
