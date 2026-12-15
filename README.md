@@ -1,52 +1,56 @@
-# Spark Payments — Performance and Correctness Lab
+# Spark Payments
 
-A hands-on data engineering project exploring Apache Spark, Scala and Apache Iceberg with synthetic payments data.
+I built this project to learn how Apache Spark processes data, using Scala and synthetic payments data.
 
-After building my [fintech-payments platform](https://github.com/ashleyesau/fintech-payments) in Python, I wanted to understand what changes when the same kinds of workloads move into Spark. I kept the domain familiar so I could focus on execution: how Spark joins and partitions data, where memory goes, how storage layout affects reads, and how to preserve correctness when reimplementing CDC logic.
+I'd already built a [payments pipeline in Python](https://github.com/ashleyesau/fintech-payments), so I wanted to take some of the same problems and solve them with Spark. I was particularly interested in how joins, partitioning, caching and storage formats affect performance, and whether Spark could improve the CDC validation and Bronze transformation workloads I'd built in Python.
 
-This is a local experimentation lab, not a production deployment. The goal is to measure the trade-offs rather than assume that a different engine is faster.
+All of the experiments run locally on my 2017 MacBook Air. The aim is to understand the trade-offs, not just find out which implementation is faster.
 
-## What I built
+## What I've worked on
 
-| Area | Experiments |
+| Area | What I explored |
 | --- | --- |
-| Payments pipeline | Typed Bronze transactions, merchant history (SCD Type 2), temporal enrichment and daily merchant GPV |
-| Spark execution | Join strategies, skewed merchant traffic, salted joins, partitioning, caching and wide versus narrow inputs |
-| Storage | NDJSON versus Parquet, Iceberg partition pruning, compression (uncompressed, Snappy, Zstandard), snapshots and file compaction |
-| CDC | Reconciliation against PostgreSQL source effects, replay handling, batch identity and content hashing, failure injection around Iceberg appends |
-| Python vs Scala | Bronze transformation and pass-1 validation benchmarks against the Python implementation, including full and incremental workloads |
+| Payments pipeline | Cleaning and validating transactions, building merchant history (SCD Type 2), matching payments to merchant records and calculating daily GPV |
+| Spark | Join strategies, data skew, salted joins, partitioning and caching |
+| Storage | NDJSON vs Parquet, Iceberg partition pruning, compression, snapshots and file compaction |
+| CDC | Comparing events against PostgreSQL, detecting duplicates and conflicting replays, checking transaction completeness and testing failures during Iceberg writes |
+| Python vs Scala | Comparing Bronze transformation and validation times on full and incremental datasets |
 
-Correctness is part of the experiment. The programs check row counts, keys, schemas and output parity against reference results where applicable. The CDC probes also exercise conflicting replays, incomplete transactions, invalid types, malformed inputs and content-hash parity.
+Throughout the project I check that the outputs are correct, not just that the jobs finish faster. Where applicable, I compare row counts, schemas, keys and results against the reference output.
 
-## Latest benchmark: one million CDC events
+## Benchmark: validating one million CDC events
 
-I ran the same synthetic pass-1 validation workload three times with each implementation on a 2017 MacBook Air (8 GiB RAM). Spark ran locally with two cores and a 1,600 MiB driver allocation; Python used two workers.
+I ran the same synthetic CDC validation workload three times in Python and three times in Scala/Spark.
 
-| Metric | Python | Scala / Spark |
+The test machine was a 2017 MacBook Air with 8 GiB of RAM. Spark ran in `local[2]` mode with 1,600 MiB of driver memory. Python used two workers.
+
+| Metric (median) | Python | Scala / Spark |
 | --- | ---: | ---: |
-| Median internal elapsed time | 136.825 s | 55.159 s |
-| Median external elapsed time | 141.35 s | 63.95 s |
-| Median process CPU time | 142.58 s | 140.86 s |
-| Median peak RSS (relative to Python) | 1.00× | 4.27× |
+| Validation time | 136.825 s | 55.159 s |
+| Total elapsed time | 141.35 s | 63.95 s |
+| Process CPU time | 142.58 s | 140.86 s |
+| Peak resident memory (relative to Python) | 1.00× | 4.27× |
 
-**2.48× speedup in median internal elapsed time**, a 59.69% reduction.
+Spark completed the validation 2.48 times as fast, reducing the median validation time by 59.69%.
 
-All six benchmark runs produced identical summaries and identity/content digests. The three Spark applications each completed 32 successful tasks, with no shuffle or execution spill.
+All six runs produced identical summaries and identity and content digests. Each Spark run completed 32 successful tasks with no shuffle or execution spill.
 
-Spark was faster for this workload, but its substantially higher peak memory usage matters, especially on a constrained machine. This is a local validation benchmark, not a claim about full-pipeline speed or distributed production performance.
+What I found particularly interesting was the memory trade-off. Spark was faster on this workload, but used considerably more memory than Python. On an older laptop, that matters.
 
-[Read the measured results and limitations (EXP-019)](docs/benchmarks/exp019-validation-1m.md).
+These results only apply to the local validation workload, not the full pipeline or a distributed production environment.
 
-## Stack
+[Full benchmark results (EXP-019)](docs/benchmarks/exp019-validation-1m.md)
 
-| Component | Version |
+## Tech stack
+
+| Tool | Version or purpose |
 | --- | --- |
 | Scala | 2.12.18 |
 | Apache Spark | 3.5.10 |
 | Apache Iceberg Spark runtime | 1.12.0 |
 | sbt | 1.13.1 |
-| PostgreSQL | Source data and reconciliation fixture |
-| Python | Fixture generation and comparison with the existing CDC / Bronze implementation |
+| PostgreSQL | Source data and reference results |
+| Python | Test data generation, reference implementation and benchmarks |
 
 ## Repository structure
 
@@ -54,9 +58,9 @@ Spark was faster for this workload, but its substantially higher peak memory usa
 spark-payments/
 ├── build.sbt
 ├── project/
-├── src/main/scala/              # Spark jobs, validators and benchmark programs
-├── scripts/                     # Python fixtures, reference outputs and run helpers
-└── docs/benchmarks/             # Measured benchmark results
+├── src/main/scala/              # Spark jobs and benchmarks
+├── scripts/                     # Python scripts and run helpers
+└── docs/benchmarks/             # Benchmark results
 
 # Generated locally (not tracked)
 data/
@@ -64,20 +68,20 @@ runs/
 target/
 ```
 
-Some useful starting points:
+Some of the main files:
 
-- [BuildBronze.scala](src/main/scala/BuildBronze.scala) — typed input and data quality checks
-- [BuildEnrichedPayments.scala](src/main/scala/BuildEnrichedPayments.scala) — payment enrichment against merchant history
-- [BuildDailyGpv.scala](src/main/scala/BuildDailyGpv.scala) — daily merchant aggregation and PostgreSQL result comparison
-- [BenchmarkIcebergPruning.scala](src/main/scala/BenchmarkIcebergPruning.scala) — partition pruning experiment
-- [ProcessCdcBatch.scala](src/main/scala/ProcessCdcBatch.scala) — batch reconciliation, append and replay checks
-- [BenchmarkValidationScala.scala](src/main/scala/BenchmarkValidationScala.scala) — Scala/Spark pass-1 validator
+- [BuildBronze.scala](src/main/scala/BuildBronze.scala): loads and validates payment data.
+- [BuildEnrichedPayments.scala](src/main/scala/BuildEnrichedPayments.scala): joins payments with merchant history.
+- [BuildDailyGpv.scala](src/main/scala/BuildDailyGpv.scala): calculates daily gross payment value and compares results against PostgreSQL.
+- [BenchmarkIcebergPruning.scala](src/main/scala/BenchmarkIcebergPruning.scala): tests the effect of partition pruning.
+- [ProcessCdcBatch.scala](src/main/scala/ProcessCdcBatch.scala): checks CDC batches, writes them to Iceberg and handles replays.
+- [BenchmarkValidationScala.scala](src/main/scala/BenchmarkValidationScala.scala): runs the Scala/Spark CDC validation benchmark.
 
 ## Getting started
 
-Install a Java runtime compatible with Spark 3.5, sbt, and Spark 3.5.10 built for Scala 2.12. Ensure `spark-submit` is on your PATH.
+You'll need a Java runtime compatible with Spark 3.5, sbt and Spark 3.5.10 built for Scala 2.12. Make sure `spark-submit` is available on your PATH.
 
-From the repository root, build the JAR and run the self-contained smoke test:
+Build the JAR and run the smoke test:
 
 ```bash
 sbt package
@@ -89,19 +93,18 @@ spark-submit \
   target/scala-2.12/spark-payments_2.12-0.1.0.jar
 ```
 
-The smoke test counts 100,000 generated Spark rows and does not require PostgreSQL or external data.
+The smoke test counts 100,000 generated rows. It doesn't need PostgreSQL or any external data.
 
-The data-dependent experiments are not yet a one-command setup from a fresh clone. They require locally generated synthetic fixtures, a prepared PostgreSQL lab database for source reconciliation, and, for the Python comparisons, the matching V1 implementation from the fintech-payments project. The Python reference builder also produces the schema contract consumed by the Scala validation and transformation programs.
+The other experiments require synthetic test datasets generated locally. The CDC experiments also need a PostgreSQL lab database. The Python comparisons use the matching V1 Python implementation from the fintech-payments project. The Python reference builder generates the schema contract used by the Scala programs.
 
-The Iceberg launcher at `scripts/run-iceberg.sh` configures a local Hadoop catalog. Review its Spark installation path before using it on another machine.
+The script at `scripts/run-iceberg.sh` sets up a local Iceberg catalog. You may need to change the Spark installation path to match your machine.
 
-For the PostgreSQL fixture builder, supply your local database password through the `SPARK_PAYMENTS_DB_PASSWORD` environment variable. Use a dedicated lab database, not a production database; the script requires empty source tables and writes synthetic fixtures. Do not commit credentials or generated data.
+For the PostgreSQL fixture builder, set the `SPARK_PAYMENTS_DB_PASSWORD` environment variable. Only use a dedicated lab database with empty source tables. The script writes synthetic data, and credentials and generated data should never be committed.
 
-## Current limitations and next steps
+## What's next
 
-- The benchmarks run on a single laptop using synthetic data.
-- The full 1M validation comparison is documented, but the repeated 200K incremental comparison and larger transformation repeats remain open.
-- Memory usage is a meaningful trade-off: faster elapsed time does not imply lower resource consumption.
-- Fixture setup and experiment reproduction need further documentation and more portable paths.
+The repeated one-million-event validation benchmark is complete. I still need to repeat the 200,000-event incremental benchmark and investigate larger transformation runs.
 
-The question I want to answer next is where Spark's execution model provides a meaningful advantage, and where the simpler Python implementation is the better engineering choice.
+I also want to make the setup easier to reproduce on another machine. Some of the scripts currently rely on my local directory structure.
+
+Ultimately, I want to understand when Spark is worth using and when the simpler Python implementation makes more sense.
