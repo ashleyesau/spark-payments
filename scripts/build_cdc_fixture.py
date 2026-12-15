@@ -1,4 +1,5 @@
 import json
+import os
 import hashlib
 import shutil
 from pathlib import Path
@@ -97,7 +98,7 @@ def main():
         port=5432,
         dbname="spark_phase07",
         user="sim",
-        password="sim",
+        password=os.environ["SPARK_PAYMENTS_DB_PASSWORD"],
         autocommit=True,
         row_factory=dict_row,
     ) as conn:
