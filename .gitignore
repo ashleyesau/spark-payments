@@ -5,3 +5,17 @@ target/
 .bloop/
 .metals/
 .DS_Store
+
+# Local credentials and secret configuration
+.env
+.env.*
+!.env.example
+.pgpass
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.tfstate
+*.tfstate.*
